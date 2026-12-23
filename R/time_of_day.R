@@ -57,30 +57,89 @@ time_of_day_base <- function(x, t, include.crepuscule, end = TRUE) {
     stop("Please install package `suncalc` first.")
   }
 
-  if (suppressWarnings(has_crs(x))) {
-    pts <- sf::st_transform(as_sf(x, end = end), 4326)
-    pts <- data.frame(sf::st_coordinates(pts), as.Date(t))
-    names(pts) <- c("lon", "lat", "date")
-  } else {
+  if (!suppressWarnings(has_crs(x))) {
     stop("No CRS found.")
   }
 
-  sun <- suncalc::getSunlightTimes(data = pts, tz = lubridate::tz(pts$date))
-
-  int.day <- lubridate::interval(sun$sunrise, sun$sunset)
-  int.dawn <- lubridate::interval(sun$dawn, sun$sunrise)
-  int.dusk <- lubridate::interval(sun$sunset, sun$dusk)
-
-  tod_ <- c("night", "day")[(t %within% int.day) + 1]
-
-  if (include.crepuscule) {
-    tod_[t %within% int.dawn] <- "dawn"
-    tod_[t %within% int.dusk] <- "dusk"
-  }
-
-  if (include.crepuscule) {
-    factor(tod_, levels = c("day", "dusk", "night", "dawn"))
+  levels <- if (include.crepuscule) {
+    c("day", "dusk", "night", "dawn")
   } else {
-    factor(tod_, levels = c("day", "night"))
+    c("day", "night")
   }
+
+  n <- length(t)
+  if (n == 0L) {
+    return(factor(character(0), levels = levels))
+  }
+
+  t_posix <- as.POSIXct(t)
+  pts <- sf::st_transform(as_sf(x, end = end), 4326)
+  coords <- sf::st_coordinates(pts)
+  lon <- coords[, 1]
+  lat <- coords[, 2]
+
+  # Evaluate sunlight times in each point's approximate solar-hour timezone
+  # (Etc/GMT) so sunrise and sunset stay on the same calendar day even when t
+  # is stored in UTC or another non-local timezone.
+  solar_tz <- solar_timezone(lon)
+  keep <- if (include.crepuscule) {
+    c("dawn", "sunrise", "sunset", "dusk")
+  } else {
+    c("sunrise", "sunset")
+  }
+
+  t_num <- as.numeric(t_posix)
+  sunrise <- rep(NA_real_, n)
+  sunset <- rep(NA_real_, n)
+  dawn <- rep(NA_real_, n)
+  dusk <- rep(NA_real_, n)
+
+  for (z in unique(solar_tz[!is.na(solar_tz)])) {
+    idx <- which(solar_tz == z)
+    pts_z <- data.frame(
+      lon = lon[idx],
+      lat = lat[idx],
+      date = as.Date(t_posix[idx], tz = z)
+    )
+    sun_z <- suncalc::getSunlightTimes(data = pts_z, keep = keep, tz = z)
+    sunrise[idx] <- as.numeric(sun_z$sunrise)
+    sunset[idx] <- as.numeric(sun_z$sunset)
+    if (include.crepuscule) {
+      dawn[idx] <- as.numeric(sun_z$dawn)
+      dusk[idx] <- as.numeric(sun_z$dusk)
+    }
+  }
+
+  in_day <- within_sun_interval(t_num, sunrise, sunset)
+  tod_ <- c("night", "day")[in_day + 1L]
+
+  if (include.crepuscule) {
+    in_dawn <- within_sun_interval(t_num, dawn, sunrise)
+    in_dusk <- within_sun_interval(t_num, sunset, dusk)
+    tod_[!is.na(in_dawn) & in_dawn] <- "dawn"
+    tod_[!is.na(in_dusk) & in_dusk] <- "dusk"
+  }
+
+  factor(tod_, levels = levels)
+}
+
+solar_timezone <- function(lon) {
+  lon_wrapped <- ((lon + 180) %% 360) - 180
+  offset_h <- round(lon_wrapped / 15)
+  # POSIX Etc/GMT signs are inverted relative to UTC offsets (UTC-7 is Etc/GMT+7).
+  ifelse(
+    offset_h == 0,
+    "UTC",
+    ifelse(offset_h > 0, paste0("Etc/GMT-", offset_h), paste0("Etc/GMT+", abs(offset_h)))
+  )
+}
+
+within_sun_interval <- function(t, start, end) {
+  res <- rep(NA, length(t))
+  ok <- !is.na(t) & !is.na(start) & !is.na(end)
+  fwd <- ok & start <= end
+  rev <- ok & start > end
+  res[fwd] <- t[fwd] >= start[fwd] & t[fwd] <= end[fwd]
+  res[rev] <- t[rev] >= start[rev] | t[rev] <= end[rev]
+  res
 }
