@@ -41,7 +41,7 @@ extract_covariates.random_points <- function(x, covariates, ...) {
 #' @rdname extract_covariates
 extract_covariates.steps_xy <- function(x, covariates, where = "end", ...) {
 
-  validate_covars(covariates)
+  covariates <- validate_covars(covariates)
   if (where == "both") {
     x_start <- terra::extract(covariates, as.matrix(x[, c("x1_", "y1_")]), ...)
     names(x_start) <- paste0(names(x_start), "_start")

@@ -59,6 +59,19 @@ expect_equal(ncol(extract_covariates(s2, rt, where = "start")), 25)
 expect_equal(ncol(extract_covariates(s2, rt, where = "end")), 25)
 expect_equal(ncol(extract_covariates(s2, rt, where = "both")), 40)
 
+# Legacy rasters should give the same step values as their terra equivalents.
+if (requireNamespace("raster", quietly = TRUE)) {
+  layer <- raster::raster(r1)
+  stack <- raster::stack(r2)
+  names(stack) <- c("first", "second")
+  for (covar in list(layer, stack)) {
+    expect_equal(
+      extract_covariates(s2, covar, where = "both"),
+      extract_covariates(s2, terra::rast(covar), where = "both")
+    )
+  }
+}
+
 # along
 expect_error(extract_covariates_along(trk1, r1))
 expect_error(extract_covariates_along(trk2, r1))
