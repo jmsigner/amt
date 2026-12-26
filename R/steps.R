@@ -312,9 +312,17 @@ arrange.steps_xy <- function(.data, ..., .dots) {
   steps_transfer_attr(.data, xx)
 }
 
-count.steps_xy <- function(.data, ..., .dots) {
-  NextMethod()
+#' @importFrom dplyr count
+#' @export
+count.steps_xy <- function(x, ...) {
+  out <- NextMethod()
+  # count() reconstructs the input class even when the coordinates are gone.
+  # Keep dplyr's grouping for inputs that were already grouped.
+  if (dplyr::is_grouped_df(out)) out else tibble::tibble(!!!out)
 }
+
+#' @export
+count.track_xy <- count.steps_xy
 
 #' @export
 filter.steps_xy <- function(.data, ..., .dots) {
