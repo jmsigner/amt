@@ -88,7 +88,8 @@ direction_abs.track_xy <- function(x, full_circle = FALSE, zero_dir = "E",
     atan2(x$dy, x$dx)
   } else {
     xx <- sf::st_coordinates(as_sf(x))
-    c(geosphere::bearing(xx[-nrow(xx), ], xx[-1, ]), NA) * pi / 180
+    # Convert clockwise bearings from north to the atan2 convention above.
+    c(90 - geosphere::bearing(xx[-nrow(xx), ], xx[-1, ]), NA) * pi / 180
   }
 
   a[x$zero_step] <- NA
